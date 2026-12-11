@@ -1,0 +1,10 @@
+# Libraries (bohat bhaari hoti hain, npm install se wapas ban jati hain)
+node_modules/
+
+# Passwords wali files, inhein GitHub par nahi jana chahiye
+blaster/racelens.config.js
+demo-app/db.js
+.env
+
+# Faltu files
+*.log

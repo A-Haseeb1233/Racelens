@@ -1,0 +1,64 @@
+const express = require('express');
+const pool = require('./db');
+
+const app = express();
+app.use(express.json());
+
+const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+// BUGGY: pehle check, phir update (do alag steps)
+app.post('/withdraw', async (req, res) => {
+  const { amount } = req.body;
+  const userId = 1;
+
+  // Step 1: CHECK
+  const { rows } = await pool.query(
+    'SELECT balance FROM wallets WHERE user_id = $1', [userId]);
+
+  // Demo ke liye: check aur update ke beech thoda kaam (race window)
+  await sleep(50);
+
+  // Step 2: USE
+  if (rows[0].balance >= amount) {
+    await pool.query(
+      'UPDATE wallets SET balance = balance - $1 WHERE user_id = $2',
+      [amount, userId]);
+    return res.json({ ok: true });
+  }
+  return res.status(400).json({ error: 'Insufficient balance' });
+});
+
+// FIXED: check aur update ek hi atomic SQL mein
+app.post('/withdraw-fixed', async (req, res) => {
+  const { amount } = req.body;
+  const userId = 1;
+
+  await sleep(50); // wohi delay, taake muqabla barabar ho
+
+  const { rows } = await pool.query(
+    `UPDATE wallets
+     SET balance = balance - $1
+     WHERE user_id = $2 AND balance >= $1
+     RETURNING balance`,
+    [amount, userId]);
+
+  if (rows.length === 0) {
+    return res.status(400).json({ error: 'Insufficient balance' });
+  }
+  return res.json({ ok: true });
+});
+
+// Balance dekhne ke liye
+app.get('/balance', async (req, res) => {
+  const { rows } = await pool.query(
+    'SELECT balance FROM wallets WHERE user_id = 1');
+  res.json(rows[0]);
+});
+
+// Test dobara karne ke liye balance 100 par wapas
+app.post('/reset', async (req, res) => {
+  await pool.query('UPDATE wallets SET balance = 100 WHERE user_id = 1');
+  res.json({ ok: true });
+});
+
+app.listen(3000, () => console.log('Demo app: http://localhost:3000'));
