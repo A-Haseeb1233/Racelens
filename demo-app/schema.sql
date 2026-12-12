@@ -1,3 +1,7 @@
 CREATE TABLE wallets (user_id INT PRIMARY KEY, balance INT NOT NULL);
 INSERT INTO wallets VALUES (1, 100);
 SELECT * FROM wallets;
+
+CREATE TABLE coupons (id INT PRIMARY KEY, used BOOLEAN NOT NULL DEFAULT false);
+CREATE TABLE redemptions (id SERIAL PRIMARY KEY, coupon_id INT NOT NULL);
+INSERT INTO coupons (id) VALUES (1);

@@ -65,4 +65,42 @@ app.post('/reset', async (req, res) => {
   res.json({ ok: true });
 });
 
+// ---- Scenario 2: single-use coupon ----
+// BUGGY: pehle check, phir redeem
+app.post('/coupon/apply', async (req, res) => {
+  const couponId = 1;
+  const { rows } = await pool.query(
+    'SELECT used FROM coupons WHERE id = $1', [couponId]);
+
+  await sleep(DELAY); // check aur update ke beech gap
+
+  if (rows[0].used) {
+    return res.status(400).json({ error: 'Coupon already used' });
+  }
+  await pool.query('INSERT INTO redemptions (coupon_id) VALUES ($1)', [couponId]);
+  await pool.query('UPDATE coupons SET used = true WHERE id = $1', [couponId]);
+  return res.json({ ok: true });
+});
+
+// FIXED: coupon ko ek hi atomic UPDATE se "claim" karo
+app.post('/coupon/apply-fixed', async (req, res) => {
+  const couponId = 1;
+  await sleep(DELAY);
+
+  const { rows } = await pool.query(
+    'UPDATE coupons SET used = true WHERE id = $1 AND used = false RETURNING id',
+    [couponId]);
+  if (rows.length === 0) {
+    return res.status(400).json({ error: 'Coupon already used' });
+  }
+  await pool.query('INSERT INTO redemptions (coupon_id) VALUES ($1)', [couponId]);
+  return res.json({ ok: true });
+});
+
+app.post('/coupon/reset', async (req, res) => {
+  await pool.query('DELETE FROM redemptions');
+  await pool.query('UPDATE coupons SET used = false WHERE id = 1');
+  res.json({ ok: true });
+});
+
 app.listen(3000, () => console.log(`Demo app: http://localhost:3000 | delay: ${DELAY} ms`));

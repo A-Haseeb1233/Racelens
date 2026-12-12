@@ -5,7 +5,7 @@ async function fetchEvents(base) {
 }
 
 const isSelect = (e) => e.sql.trim().toUpperCase().startsWith('SELECT');
-const isUpdate = (e) => e.sql.trim().toUpperCase().startsWith('UPDATE');
+const isWrite = (e) => /^(UPDATE|INSERT)/i.test(e.sql.trim());
 
 function printTimeline(events, path) {
   const mine = events.filter(e => e.route === `POST ${path}`);
@@ -28,7 +28,7 @@ function printTimeline(events, path) {
   }
   const reqIds = [...byReq.keys()].sort((a, b) => a - b);
 
-  console.log(`Waqt: 0 se ${(tEnd - t0).toFixed(0)} ms   (S = SELECT, U = UPDATE)`);
+  console.log(`Waqt: 0 se ${(tEnd - t0).toFixed(0)} ms   (S = SELECT, U = UPDATE/INSERT)`);
   for (const id of reqIds) {
     const line = Array(WIDTH).fill(' ');
     for (const e of byReq.get(id)) {
@@ -39,28 +39,35 @@ function printTimeline(events, path) {
     }
     console.log(`R${String(id).padStart(2)} |${line.join('')}|`);
   }
+  console.log(`(${reqIds.length} requests ki queries record hui)`);
 
-  // Nateeja: kitne requests ne UPDATE shuru hone se pehle hi balance parh liya?
   const selects = mine.filter(isSelect);
-  const updates = mine.filter(isUpdate);
+  const writes = mine.filter(isWrite);
   console.log('');
   if (selects.length === 0) {
     console.log('Is endpoint mein alag SELECT nahi hai: check aur update ek hi query mein hain.');
     return;
   }
-  if (updates.length === 0) {
-    console.log('Kisi request ne UPDATE nahi kiya.');
+  if (writes.length === 0) {
+    console.log('Kisi request ne write nahi kiya.');
     return;
   }
-  const firstUpdateStart = Math.min(...updates.map(e => e.start));
-  const updatedReqs = new Set(updates.map(e => e.request));
-  const stale = selects.filter(
-    s => s.end <= firstUpdateStart && updatedReqs.has(s.request));
+
+  // Pehli write ke baad likhne wali baqi requests ne kya dekha tha?
+  const firstWrite = writes.reduce((a, b) => (b.start < a.start ? b : a));
+  const writers = new Set(writes.map(e => e.request));
+  const others = selects.filter(
+    s => s.request !== firstWrite.request && writers.has(s.request));
+  const sure = others.filter(s => s.end <= firstWrite.start);
+  const maybe = others.filter(s => s.end > firstWrite.start && s.start < firstWrite.end);
+  const stale = sure.length + maybe.length;
+
+  console.log(`Pehli write R${firstWrite.request} ki thi.`);
   console.log(
-    `${stale.length} requests ne balance tab parha jab tak koi bhi UPDATE shuru nahi hua tha, ` +
-    `aur phir un sab ne UPDATE kar diya.`);
-  if (stale.length > 1) {
-    console.log('Yahi race condition ki wajah hai: check aur update ke beech gap.');
+    `Us ke ilawa ${stale} aur requests ne write kiya, jin ka SELECT pehli write se pehle ` +
+    `ya us ke saath ho chuka tha (pakka: ${sure.length}, overlap: ${maybe.length}).`);
+  if (stale > 0) {
+    console.log('Yani unhon ne purani state dekh kar faisla kiya: race condition ka nishan.');
   }
 }
 

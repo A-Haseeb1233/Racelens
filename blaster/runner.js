@@ -4,24 +4,29 @@ const config = require('./racelens.config');
 const { checkInvariants } = require('./snapshot');
 
 const BASE = config.baseUrl;
-const arg = process.argv[2] || 'withdraw';      // withdraw ya withdraw-fixed
-const PATH = '/' + arg.replace(/^\/+/, '');
+const name = process.argv[2] || 'withdraw';
 const RUNS = Number(process.argv[3]) || 50;     // kitne runs
 const N = Number(process.argv[4]) || 20;        // har run mein kitni requests
 const MODE = process.argv[5] === 'sequential' ? 'sequential' : 'concurrent';
+const sc = config.scenarios[name];
+
+if (!sc) {
+  console.error(`Scenario '${name}' nahi mila. Options: ${Object.keys(config.scenarios).join(', ')}`);
+  process.exit(1);
+}
+const ctx = { db: config.db, watch: sc.watch, invariants: sc.invariants };
 
 async function send() {
-  const r = await fetch(`${BASE}${PATH}`, {
+  const r = await fetch(`${BASE}${sc.path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ amount: 100 })
+    body: JSON.stringify(sc.body)
   });
   return r.status;
 }
 
-// Ek poora test: reset, N requests, phir rules check
 async function runOnce() {
-  await fetch(`${BASE}/reset`, { method: 'POST' });
+  await fetch(`${BASE}${sc.reset}`, { method: 'POST' });
 
   let statuses;
   if (MODE === 'sequential') {
@@ -33,17 +38,12 @@ async function runOnce() {
 
   const ok = statuses.filter(s => s === 200).length;
   const rejected = statuses.filter(s => s === 400).length;
-  const findings = await checkInvariants(config);
-  return {
-    ok,
-    rejected,
-    other: N - ok - rejected,
-    violated: findings.length > 0
-  };
+  const findings = await checkInvariants(ctx);
+  return { ok, rejected, other: N - ok - rejected, violated: findings.length > 0 };
 }
 
 async function main() {
-  console.log(`Endpoint: ${PATH} | runs: ${RUNS} | concurrency: ${N} | mode: ${MODE}`);
+  console.log(`Scenario: ${name} | runs: ${RUNS} | concurrency: ${N} | mode: ${MODE}`);
   console.log('Warm-up run (ginti mein nahi)...');
   await runOnce();
 
@@ -69,7 +69,7 @@ async function main() {
 
   const dir = path.join(__dirname, 'results');
   fs.mkdirSync(dir, { recursive: true });
-  const file = path.join(dir, `${PATH.slice(1)}-n${N}-${MODE}.csv`);
+  const file = path.join(dir, `${name}-n${N}-${MODE}.csv`);
   const rows = results
     .map(r => `${r.run},${r.ok},${r.rejected},${r.other},${r.violated}`)
     .join('\n');
