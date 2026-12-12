@@ -7,21 +7,29 @@ const BASE = config.baseUrl;
 const arg = process.argv[2] || 'withdraw';      // withdraw ya withdraw-fixed
 const PATH = '/' + arg.replace(/^\/+/, '');
 const RUNS = Number(process.argv[3]) || 50;     // kitne runs
-const N = Number(process.argv[4]) || 20;        // har run mein kitni requests ek saath
+const N = Number(process.argv[4]) || 20;        // har run mein kitni requests
+const MODE = process.argv[5] === 'sequential' ? 'sequential' : 'concurrent';
 
-// Ek poora test: reset, N requests ek saath, phir rules check
+async function send() {
+  const r = await fetch(`${BASE}${PATH}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ amount: 100 })
+  });
+  return r.status;
+}
+
+// Ek poora test: reset, N requests, phir rules check
 async function runOnce() {
   await fetch(`${BASE}/reset`, { method: 'POST' });
 
-  const statuses = await Promise.all(
-    Array.from({ length: N }, () =>
-      fetch(`${BASE}${PATH}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ amount: 100 })
-      }).then(r => r.status)
-    )
-  );
+  let statuses;
+  if (MODE === 'sequential') {
+    statuses = [];
+    for (let i = 0; i < N; i++) statuses.push(await send()); // ek ek karke
+  } else {
+    statuses = await Promise.all(Array.from({ length: N }, () => send())); // ek saath
+  }
 
   const ok = statuses.filter(s => s === 200).length;
   const rejected = statuses.filter(s => s === 400).length;
@@ -35,7 +43,7 @@ async function runOnce() {
 }
 
 async function main() {
-  console.log(`Endpoint: ${PATH} | runs: ${RUNS} | concurrency: ${N}`);
+  console.log(`Endpoint: ${PATH} | runs: ${RUNS} | concurrency: ${N} | mode: ${MODE}`);
   console.log('Warm-up run (ginti mein nahi)...');
   await runOnce();
 
@@ -47,7 +55,6 @@ async function main() {
   }
   console.log('\n(X = invariant toota, . = theek)\n');
 
-  // Summary
   const violated = results.filter(r => r.violated).length;
   const oks = results.map(r => r.ok);
   const avgOk = (oks.reduce((a, b) => a + b, 0) / oks.length).toFixed(1);
@@ -60,10 +67,9 @@ async function main() {
     console.log(`Khabardar: ${otherTotal} requests ka status 200/400 ke ilawa tha (server errors?)`);
   }
 
-  // CSV file (report ke liye)
   const dir = path.join(__dirname, 'results');
   fs.mkdirSync(dir, { recursive: true });
-  const file = path.join(dir, `${PATH.slice(1)}-n${N}.csv`);
+  const file = path.join(dir, `${PATH.slice(1)}-n${N}-${MODE}.csv`);
   const rows = results
     .map(r => `${r.run},${r.ok},${r.rejected},${r.other},${r.violated}`)
     .join('\n');
