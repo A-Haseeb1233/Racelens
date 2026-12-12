@@ -65,4 +65,4 @@ app.post('/reset', async (req, res) => {
   res.json({ ok: true });
 });
 
-app.listen(3000, () => console.log('Demo app: http://localhost:3000'));
+app.listen(3000, () => console.log(`Demo app: http://localhost:3000 | delay: ${DELAY} ms`));
