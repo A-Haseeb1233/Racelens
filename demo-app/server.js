@@ -1,10 +1,14 @@
 const express = require('express');
 const pool = require('./db');
+const { devInspector, instrumentPool } = require('../agent');
 
 const app = express();
+instrumentPool(pool);
 app.use(express.json());
+app.use(devInspector()); // express.json() ke BAAD
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+const DELAY = Number(process.env.RACE_DELAY_MS ?? 50);
 
 // BUGGY: pehle check, phir update (do alag steps)
 app.post('/withdraw', async (req, res) => {
@@ -16,7 +20,7 @@ app.post('/withdraw', async (req, res) => {
     'SELECT balance FROM wallets WHERE user_id = $1', [userId]);
 
   // Demo ke liye: check aur update ke beech thoda kaam (race window)
-  await sleep(50);
+  await sleep(DELAY);
 
   // Step 2: USE
   if (rows[0].balance >= amount) {
@@ -33,7 +37,7 @@ app.post('/withdraw-fixed', async (req, res) => {
   const { amount } = req.body;
   const userId = 1;
 
-  await sleep(50); // wohi delay, taake muqabla barabar ho
+  await sleep(DELAY); // wohi delay, taake muqabla barabar ho
 
   const { rows } = await pool.query(
     `UPDATE wallets

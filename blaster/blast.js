@@ -1,5 +1,6 @@
 const config = require('./racelens.config');
 const { takeSnapshot, diffSnapshots, printDiff, checkInvariants } = require('./snapshot');
+const { fetchEvents, printTimeline } = require('./timeline');
 
 const BASE = config.baseUrl;
 const N = 20; // kitni requests ek saath
@@ -9,8 +10,9 @@ const PATH = '/' + arg.replace(/^\/+/, '');
 async function main() {
   console.log('Test endpoint:', PATH);
 
-  // Balance wapas 100 karo
+  // Balance wapas 100 karo, aur purane events saaf karo
   await fetch(`${BASE}/reset`, { method: 'POST' });
+  await fetch(`${BASE}/__racelens/clear`, { method: 'POST' });
 
   // Tasveer 1: test se pehle
   const before = await takeSnapshot(config);
@@ -45,6 +47,14 @@ async function main() {
       console.log(`TOOT GAYA: ${f.name}`);
       console.log('  Galat rows:', JSON.stringify(f.rows));
     }
+  }
+
+  console.log('\n--- Query Timeline ---');
+  const events = await fetchEvents(BASE);
+  if (events === null) {
+    console.log('Agent band hai. Server ko RACELENS=1 ke saath chalayein.');
+  } else {
+    printTimeline(events, PATH);
   }
 }
 
