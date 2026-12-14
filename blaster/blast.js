@@ -5,6 +5,7 @@ const { fetchEvents, printTimeline } = require('./timeline');
 const BASE = config.baseUrl;
 const N = 20; // kitni requests ek saath
 const name = process.argv[2] || 'withdraw';
+const WARM = process.argv[3] !== 'cold'; // 'cold' likhein to warm-up skip hoga
 const sc = config.scenarios[name];
 
 if (!sc) {
@@ -13,8 +14,33 @@ if (!sc) {
 }
 const ctx = { db: config.db, watch: sc.watch, invariants: sc.invariants };
 
+// Preconnect: N connections pehle se khol do (jawab 404 aata hai, koi masla nahi)
+async function warmUpConnections() {
+  await Promise.all(
+    Array.from({ length: N }, () =>
+      fetch(`${BASE}/__warmup`).then(r => r.text())
+    )
+  );
+}
+
+// Har request ki pehli query ki shuruaat mein farq (server tak pohanchne ka farq)
+function arrivalSpread(events, path) {
+  const mine = events.filter(e => e.route === `POST ${path}`);
+  const first = new Map();
+  for (const e of mine) {
+    if (!first.has(e.request) || e.start < first.get(e.request)) {
+      first.set(e.request, e.start);
+    }
+  }
+  const starts = [...first.values()];
+  if (starts.length === 0) return 0;
+  return Math.max(...starts) - Math.min(...starts);
+}
+
 async function main() {
-  console.log(`Scenario: ${name} (${sc.path})`);
+  console.log(`Scenario: ${name} (${sc.path}) | connections: ${WARM ? 'warm' : 'cold'}`);
+
+  if (WARM) await warmUpConnections();
 
   // Data reset karo aur purane events saaf karo
   await fetch(`${BASE}${sc.reset}`, { method: 'POST' });
@@ -60,6 +86,7 @@ async function main() {
   if (events === null) {
     console.log('Agent band hai. Server ko RACELENS=1 ke saath chalayein.');
   } else {
+    console.log(`Requests ke server tak pohanchne mein farq: ${arrivalSpread(events, sc.path).toFixed(0)} ms`);
     printTimeline(events, sc.path);
   }
 }

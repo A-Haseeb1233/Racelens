@@ -5,3 +5,5 @@ SELECT * FROM wallets;
 CREATE TABLE coupons (id INT PRIMARY KEY, used BOOLEAN NOT NULL DEFAULT false);
 CREATE TABLE redemptions (id SERIAL PRIMARY KEY, coupon_id INT NOT NULL);
 INSERT INTO coupons (id) VALUES (1);
+
+CREATE TABLE orders (id SERIAL PRIMARY KEY, status TEXT NOT NULL DEFAULT 'created');

@@ -103,4 +103,39 @@ app.post('/coupon/reset', async (req, res) => {
   res.json({ ok: true });
 });
 
+// ---- Scenario 6: order flow (state machine) ----
+// created -> paid -> confirmed -> shipped
+function orderRoutes(prefix, confirmIsChecked) {
+  // Naya order banao
+  app.post(prefix, async (req, res) => {
+    const { rows } = await pool.query(
+      'INSERT INTO orders DEFAULT VALUES RETURNING id, status');
+    res.json(rows[0]);
+  });
+
+  // Ek step: 'from' halat se 'to' halat mein jana
+  const move = (action, from, to, checked) =>
+    app.post(`${prefix}/:id/${action}`, async (req, res) => {
+      const id = Number(req.params.id);
+      const { rows } = checked
+        ? await pool.query(
+            'UPDATE orders SET status = $2 WHERE id = $1 AND status = $3 RETURNING id',
+            [id, to, from])
+        : await pool.query(
+            'UPDATE orders SET status = $2 WHERE id = $1 RETURNING id',
+            [id, to]);
+      if (rows.length === 0) {
+        return res.status(409).json({ error: `Order par ${action} nahi ho sakta` });
+      }
+      return res.json({ ok: true });
+    });
+
+  move('pay', 'created', 'paid', true);
+  move('confirm', 'paid', 'confirmed', confirmIsChecked); // buggy mein check nahi
+  move('ship', 'confirmed', 'shipped', true);
+}
+
+orderRoutes('/orders-buggy', false);  // confirm bina check ke
+orderRoutes('/orders-fixed', true);   // confirm sirf paid se
+
 app.listen(3000, () => console.log(`Demo app: http://localhost:3000 | delay: ${DELAY} ms`));
