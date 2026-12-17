@@ -5,13 +5,13 @@ const { checkInvariants } = require('./snapshot');
 
 const BASE = config.baseUrl;
 const name = process.argv[2] || 'withdraw';
-const RUNS = Number(process.argv[3]) || 50;     // kitne runs
-const N = Number(process.argv[4]) || 20;        // har run mein kitni requests
+const RUNS = Number(process.argv[3]) || 50;     // number of runs
+const N = Number(process.argv[4]) || 20;        // requests per run
 const MODE = process.argv[5] === 'sequential' ? 'sequential' : 'concurrent';
 const sc = config.scenarios[name];
 
 if (!sc) {
-  console.error(`Scenario '${name}' nahi mila. Options: ${Object.keys(config.scenarios).join(', ')}`);
+  console.error(`Scenario '${name}' not found. Options: ${Object.keys(config.scenarios).join(', ')}`);
   process.exit(1);
 }
 const ctx = { db: config.db, watch: sc.watch, invariants: sc.invariants };
@@ -25,15 +25,16 @@ async function send() {
   return r.status;
 }
 
+// One full test: reset, send N requests, then check the rules
 async function runOnce() {
   await fetch(`${BASE}${sc.reset}`, { method: 'POST' });
 
   let statuses;
   if (MODE === 'sequential') {
     statuses = [];
-    for (let i = 0; i < N; i++) statuses.push(await send()); // ek ek karke
+    for (let i = 0; i < N; i++) statuses.push(await send()); // one after another
   } else {
-    statuses = await Promise.all(Array.from({ length: N }, () => send())); // ek saath
+    statuses = await Promise.all(Array.from({ length: N }, () => send())); // all at once
   }
 
   const ok = statuses.filter(s => s === 200).length;
@@ -44,7 +45,7 @@ async function runOnce() {
 
 async function main() {
   console.log(`Scenario: ${name} | runs: ${RUNS} | concurrency: ${N} | mode: ${MODE}`);
-  console.log('Warm-up run (ginti mein nahi)...');
+  console.log('Warm-up run (not counted)...');
   await runOnce();
 
   const results = [];
@@ -53,7 +54,7 @@ async function main() {
     results.push({ run: i, ...r });
     process.stdout.write(r.violated ? 'X' : '.');
   }
-  console.log('\n(X = invariant toota, . = theek)\n');
+  console.log('\n(X = invariant violated, . = ok)\n');
 
   const violated = results.filter(r => r.violated).length;
   const oks = results.map(r => r.ok);
@@ -61,10 +62,10 @@ async function main() {
   const otherTotal = results.reduce((a, r) => a + r.other, 0);
 
   console.log('--- Summary ---');
-  console.log(`Invariant toota: ${violated} / ${RUNS}  (${((violated / RUNS) * 100).toFixed(0)}%)`);
-  console.log(`Kamyab (200) har run mein: average ${avgOk}, min ${Math.min(...oks)}, max ${Math.max(...oks)}`);
+  console.log(`Invariants violated: ${violated} / ${RUNS}  (${((violated / RUNS) * 100).toFixed(0)}%)`);
+  console.log(`Successful (200) per run: average ${avgOk}, min ${Math.min(...oks)}, max ${Math.max(...oks)}`);
   if (otherTotal > 0) {
-    console.log(`Khabardar: ${otherTotal} requests ka status 200/400 ke ilawa tha (server errors?)`);
+    console.log(`Warning: ${otherTotal} requests had a status other than 200/400 (server errors?)`);
   }
 
   const dir = path.join(__dirname, 'results');
@@ -74,10 +75,10 @@ async function main() {
     .map(r => `${r.run},${r.ok},${r.rejected},${r.other},${r.violated}`)
     .join('\n');
   fs.writeFileSync(file, 'run,ok,rejected,other,violated\n' + rows + '\n');
-  console.log(`Results save hui: ${file}`);
+  console.log(`Results saved: ${file}`);
 }
 
 main().catch(err => {
   console.error('Error:', err.message);
-  console.error('Kya server (node server.js) aur PostgreSQL chal rahe hain?');
+  console.error('Are the demo app (node server.js) and PostgreSQL running?');
 });

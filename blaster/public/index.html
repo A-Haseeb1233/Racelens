@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RaceLens Dashboard</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #181b22; --line: #2a2f3a; --text: #e6e8ee; --muted: #8b93a7;
+    --ok: #3ecf8e; --bad: #ff5c6c; --warn: #f5a524; --read: #4c8dff; --write: #ff9f43;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.5 system-ui, 'Segoe UI', sans-serif; }
+  header { padding: 16px 24px; border-bottom: 1px solid var(--line);
+           display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 20px; }
+  header span { color: var(--muted); }
+  main { max-width: 1100px; margin: 0 auto; padding: 20px; display: grid; gap: 16px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .panel h2 { margin: 14px 0 10px; font-size: 13px; color: var(--muted); font-weight: 600;
+              text-transform: uppercase; letter-spacing: .04em; }
+  .panel h2:first-child { margin-top: 0; }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  select, input[type=number], button { background: #0f1115; color: var(--text);
+    border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font: inherit; }
+  input[type=number] { width: 80px; }
+  button { cursor: pointer; background: #2b5cff; border-color: #2b5cff; font-weight: 600; }
+  button.secondary { background: #6c3df5; border-color: #6c3df5; }
+  button:disabled { opacity: .5; cursor: wait; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+           gap: 10px; margin-bottom: 12px; }
+  .card { background: #0f1115; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  .card b { display: block; font-size: 22px; }
+  .card small { color: var(--muted); }
+  .banner { padding: 10px 12px; border-radius: 8px; margin-bottom: 10px; font-weight: 600; }
+  .banner.bad { background: rgba(255,92,108,.15); border: 1px solid var(--bad); color: var(--bad); }
+  .banner.ok { background: rgba(62,207,142,.12); border: 1px solid var(--ok); color: var(--ok); }
+  .banner.warn { background: rgba(245,165,36,.15); border: 1px solid var(--warn); color: var(--warn); }
+  .wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  .badge { padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+  .badge.OK { background: rgba(62,207,142,.15); color: var(--ok); }
+  .badge.BYPASS { background: rgba(255,92,108,.18); color: var(--bad); }
+  .badge.WARN { background: rgba(245,165,36,.18); color: var(--warn); }
+  .lane { display: flex; align-items: center; gap: 8px; margin: 3px 0; }
+  .lane label { width: 44px; color: var(--muted); font-size: 12px; text-align: right; }
+  .track { position: relative; flex: 1; height: 14px; background: #0f1115; border-radius: 3px; }
+  .bar { position: absolute; top: 0; height: 14px; border-radius: 3px; min-width: 3px; }
+  .bar.read { background: var(--read); }
+  .bar.write { background: var(--write); }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 4px 0 12px; }
+  .muted { color: var(--muted); }
+  .neg { color: var(--bad); font-weight: 700; }
+</style>
+</head>
+<body>
+<header>
+  <h1>RaceLens</h1>
+  <span>Concurrency &amp; State-Flow Inspector (for your own app, localhost only)</span>
+</header>
+<main>
+  <section class="panel">
+    <h2>Concurrency Blaster</h2>
+    <div class="controls">
+      <select id="scenario"></select>
+      <label>Requests <input type="number" id="n" value="20" min="1" max="100"></label>
+      <label><input type="checkbox" id="warm" checked> Warm-up (preconnect)</label>
+      <button id="blastBtn">Run blast</button>
+    </div>
+  </section>
+  <section class="panel" id="blastOut" hidden></section>
+
+  <section class="panel">
+    <h2>State-Flow Checker</h2>
+    <div class="controls">
+      <select id="flow"></select>
+      <button class="secondary" id="flowBtn">Run flow check</button>
+    </div>
+  </section>
+  <section class="panel" id="flowOut" hidden></section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+async function api(path, body) {
+  const opts = body
+    ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+    : undefined;
+  const res = await fetch(path, opts);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Error');
+  return data;
+}
+
+function showError(el, err) {
+  el.hidden = false;
+  el.innerHTML = `<div class="banner bad">Error: ${esc(err.message)}.
+    Are the demo app (port 3000) and PostgreSQL running?</div>`;
+}
+
+function summaryText(s) {
+  if (s.noSelect) return 'This endpoint has no separate SELECT: the check and the update happen in a single query.';
+  if (s.noWrite) return 'No request performed a write.';
+  let t = `The first write came from R${s.firstWriter}. ${s.stale} other requests also wrote, ` +
+          `after reading state that was read before or alongside that first write ` +
+          `(certain: ${s.sure}, overlapping: ${s.maybe}).`;
+  if (s.stale > 0) t += ' They acted on stale state: a sign of a race condition.';
+  return t;
+}
+
+function laneHtml(duration) {
+  const d = duration || 1;
+  return (l) => {
+    const bars = l.events.map((e) => {
+      const left = (e.start / d) * 100;
+      const width = Math.max(((e.end - e.start) / d) * 100, 0.4);
+      return `<div class="bar ${e.kind}" style="left:${left}%;width:${width}%"
+                title="${esc(e.sql)} (${(e.end - e.start).toFixed(1)} ms)"></div>`;
+    }).join('');
+    return `<div class="lane"><label>R${l.request}</label><div class="track">${bars}</div></div>`;
+  };
+}
+
+function renderBlast(r) {
+  const t = r.timeline;
+  let html = `<h2>Result: ${esc(r.scenario)}</h2>`;
+  html += `<div class="cards">
+    <div class="card"><b>${r.counts.ok}</b><small>successful (200)</small></div>
+    <div class="card"><b>${r.counts.rejected}</b><small>rejected (400)</small></div>
+    <div class="card"><b>${t ? t.spread.toFixed(0) + ' ms' : '-'}</b><small>arrival spread at the server</small></div>
+    <div class="card"><b>${r.warm ? 'warm' : 'cold'}</b><small>connections</small></div>
+  </div>`;
+
+  html += r.findings.length
+    ? `<div class="banner bad">BUG FOUND: ${r.findings.map((f) => esc(f.name)).join(', ')} violated</div>`
+    : `<div class="banner ok">No invariant was violated. (Run again on a buggy endpoint: a race does not happen every time.)</div>`;
+  for (const f of r.findings) {
+    html += `<p class="muted">Violating rows (${esc(f.name)}): ${esc(JSON.stringify(f.rows))}</p>`;
+  }
+
+  html += '<h2>Database diff (before &rarr; after)</h2>';
+  if (r.diff.length === 0) {
+    html += '<p class="muted">No changes in the database.</p>';
+  } else {
+    const rows = r.diff.map((d) => {
+      const neg = typeof d.after === 'number' && d.after < 0; // negative values in red
+      return `<tr><td>${esc(d.table)}</td><td>${esc(d.key)}</td><td>${esc(d.type)}</td>
+        <td>${esc(d.column)}</td><td>${esc(d.before)}</td>
+        <td class="${neg ? 'neg' : ''}">${esc(d.after)}</td></tr>`;
+    }).join('');
+    html += `<div class="wrap"><table>
+      <tr><th>Table</th><th>Key</th><th>Change</th><th>Column</th><th>Before</th><th>After</th></tr>
+      ${rows}</table></div>`;
+  }
+
+  html += '<h2>Query timeline</h2>';
+  if (!t) {
+    html += '<p class="muted">The agent is off: start the demo app with RACELENS=1.</p>';
+  } else {
+    html += `<p class="legend muted">Total ${t.duration.toFixed(0)} ms, ${t.requests} requests
+      <i style="background:var(--read)"></i>SELECT <i style="background:var(--write)"></i>UPDATE/INSERT</p>`;
+    html += t.lanes.map(laneHtml(t.duration)).join('');
+    html += `<p>${esc(summaryText(t.summary))}</p>`;
+  }
+
+  const el = $('blastOut');
+  el.hidden = false;
+  el.innerHTML = html;
+}
+
+function renderFlow(r) {
+  let html = `<h2>Flow: ${esc(r.flow)}</h2>`;
+  if (r.bypass > 0) {
+    html += `<div class="banner bad">${r.bypass} BYPASS found (${r.warn} WARN)</div>`;
+  } else if (r.warn > 0) {
+    html += `<div class="banner warn">No bypass, ${r.warn} WARN</div>`;
+  } else {
+    html += '<div class="banner ok">No bypass found: every illegal path was rejected.</div>';
+  }
+
+  html += '<h2>Legal paths (should work)</h2><div class="wrap"><table>' +
+    '<tr><th>State</th><th>Action</th><th>Status</th><th>New state</th><th></th></tr>' +
+    r.legal.map((x) => `<tr><td>${esc(x.state)}</td><td>${esc(x.action)}</td><td>${x.status}</td>
+      <td>${esc(x.after)} (expected: ${esc(x.expected)})</td>
+      <td><span class="badge ${x.ok ? 'OK' : 'BYPASS'}">${x.ok ? 'OK' : 'WRONG'}</span></td></tr>`).join('') +
+    '</table></div>';
+
+  html += '<h2>Illegal paths (should be rejected)</h2><div class="wrap"><table>' +
+    '<tr><th>State</th><th>Action</th><th>Server</th><th>State change</th><th></th></tr>' +
+    r.illegal.map((x) => `<tr><td>${esc(x.state)}</td><td>${esc(x.action)}</td>
+      <td>${x.accepted ? 'accepted' : 'rejected'} (${x.status})</td>
+      <td>${esc(x.before)}${x.before !== x.after ? ' &rarr; ' + esc(x.after) : ''}</td>
+      <td><span class="badge ${x.verdict}">${x.verdict}</span></td></tr>`).join('') +
+    '</table></div>';
+
+  const el = $('flowOut');
+  el.hidden = false;
+  el.innerHTML = html;
+}
+
+$('blastBtn').onclick = async () => {
+  const btn = $('blastBtn');
+  btn.disabled = true;
+  btn.textContent = 'Running...';
+  try {
+    renderBlast(await api('/api/blast', {
+      scenario: $('scenario').value, n: Number($('n').value), warm: $('warm').checked
+    }));
+  } catch (err) {
+    showError($('blastOut'), err);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Run blast';
+  }
+};
+
+$('flowBtn').onclick = async () => {
+  const btn = $('flowBtn');
+  btn.disabled = true;
+  btn.textContent = 'Running...';
+  try {
+    renderFlow(await api('/api/flowcheck', { flow: $('flow').value }));
+  } catch (err) {
+    showError($('flowOut'), err);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Run flow check';
+  }
+};
+
+(async () => {
+  const o = await api('/api/options');
+  $('scenario').innerHTML = o.scenarios.map((s) => `<option>${esc(s)}</option>`).join('');
+  $('flow').innerHTML = o.flows.map((s) => `<option>${esc(s)}</option>`).join('');
+})();
+</script>
+</body>
+</html>

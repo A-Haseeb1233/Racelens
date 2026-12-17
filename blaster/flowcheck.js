@@ -5,7 +5,7 @@ const flows = require('./flows.config');
 const name = process.argv[2] || 'order-buggy';
 const flow = flows[name];
 if (!flow) {
-  console.error(`Flow '${name}' nahi mila. Options: ${Object.keys(flows).join(', ')}`);
+  console.error(`Flow '${name}' not found. Options: ${Object.keys(flows).join(', ')}`);
   process.exit(1);
 }
 const BASE = config.baseUrl;
@@ -31,10 +31,10 @@ async function createEntity() {
 
 async function readState(db, id) {
   const { rows } = await db.query(flow.stateSql, [id]);
-  return rows.length ? String(Object.values(rows[0])[0]) : '(nahi mila)';
+  return rows.length ? String(Object.values(rows[0])[0]) : '(not found)';
 }
 
-// start se 'target' halat tak jaaiz actions ki list
+// Legal actions that lead from the start state to the target state
 function pathTo(target) {
   const steps = [];
   let cur = flow.start;
@@ -48,14 +48,14 @@ function pathTo(target) {
   return steps;
 }
 
-// Naya order banao aur jaaiz raaste se 'state' tak pohanchao
+// Create a new entity and move it to 'state' using only legal actions
 async function reach(state) {
   const steps = pathTo(state);
   if (steps === null) return null;
   const id = await createEntity();
   for (const a of steps) {
     const status = await call(a, id);
-    if (status >= 400) throw new Error(`Setup fail: ${a.path} ne ${status} diya`);
+    if (status >= 400) throw new Error(`Setup failed: ${a.path} returned ${status}`);
   }
   return id;
 }
@@ -65,22 +65,22 @@ async function main() {
   await db.connect();
   console.log(`State-Flow Checker: ${name}\n`);
 
-  // 1. Jaaiz raaste: ye kaam karne chahiye
-  console.log('Jaaiz raaste (kaam karne chahiye):');
+  // 1. Legal paths: these must work
+  console.log('Legal paths (should work):');
   for (const [actName, a] of Object.entries(flow.actions)) {
     const id = await reach(a.from);
     const status = await call(a, id);
     const after = await readState(db, id);
     const ok = status < 400 && after === a.to;
-    console.log(`  ${ok ? 'OK    ' : 'GALAT '} ${a.from.padEnd(10)} + ${actName.padEnd(8)} -> ${status}, state ${after} (ummeed: ${a.to})`);
+    console.log(`  ${ok ? 'OK    ' : 'WRONG '} ${a.from.padEnd(10)} + ${actName.padEnd(8)} -> ${status}, state ${after} (expected: ${a.to})`);
   }
 
-  // 2. Ghair-jaaiz raaste: ye reject hone chahiye
-  console.log('\nGhair-jaaiz raaste (reject hone chahiye):');
+  // 2. Illegal paths: these must be rejected
+  console.log('\nIllegal paths (should be rejected):');
   let tested = 0, bypass = 0, warn = 0;
   for (const state of flow.states) {
     for (const [actName, a] of Object.entries(flow.actions)) {
-      if (a.from === state) continue; // ye jaaiz hai
+      if (a.from === state) continue; // this one is legal
       const id = await reach(state);
       if (id === null) continue;
       const before = await readState(db, id);
@@ -91,8 +91,8 @@ async function main() {
       const accepted = status < 400;
       const changed = before !== after;
       let label = 'OK    ';
-      if (changed) { label = 'BYPASS'; bypass++; }       // state badal gayi
-      else if (accepted) { label = 'WARN  '; warn++; }   // accept hua magar kuch nahi badla
+      if (changed) { label = 'BYPASS'; bypass++; }       // the state changed
+      else if (accepted) { label = 'WARN  '; warn++; }   // accepted, but nothing changed
 
       console.log(
         `  ${label} ${state.padEnd(10)} + ${actName.padEnd(8)} -> ` +
@@ -100,11 +100,11 @@ async function main() {
     }
   }
 
-  console.log(`\nKul ${tested} ghair-jaaiz raaste aazmaye: ${bypass} BYPASS, ${warn} WARN.`);
+  console.log(`\nTested ${tested} illegal paths: ${bypass} BYPASS, ${warn} WARN.`);
   await db.end();
 }
 
 main().catch(err => {
   console.error('Error:', err.message);
-  console.error('Kya server (node server.js) aur PostgreSQL chal rahe hain?');
+  console.error('Are the demo app (node server.js) and PostgreSQL running?');
 });

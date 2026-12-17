@@ -1,11 +1,11 @@
 const { AsyncLocalStorage } = require('node:async_hooks');
 const { performance } = require('node:perf_hooks');
 
-// Agent sirf tab chalta hai jab RACELENS=1 set ho (galti se production mein na chale)
+// The agent only runs when RACELENS=1 is set, so it cannot run in production by accident
 const ENABLED = process.env.RACELENS === '1';
 const MAX_EVENTS = 10000;
 
-const als = new AsyncLocalStorage(); // har request ka "context" yahan rehta hai
+const als = new AsyncLocalStorage(); // holds the context of the current request
 let events = [];
 let nextRequestId = 1;
 
@@ -20,13 +20,13 @@ function sqlText(arg) {
   return '';
 }
 
-// pool.query ko wrap karta hai taake har query record ho
+// Wraps pool.query so that every query is recorded together with the request that issued it
 function instrumentPool(pool) {
   if (!ENABLED) return pool;
   const original = pool.query.bind(pool);
 
   pool.query = function (...args) {
-    const ctx = als.getStore(); // kis request ne ye query bheji?
+    const ctx = als.getStore(); // which request sent this query?
     const start = performance.now();
     const result = original(...args);
     if (!ctx || !result || typeof result.then !== 'function') return result;
@@ -59,7 +59,7 @@ function devInspector() {
     }
 
     const ctx = { id: nextRequestId++, route: `${req.method} ${req.path}` };
-    als.run(ctx, next); // is request ka baqi sara kaam isi context mein chalega
+    als.run(ctx, next); // the rest of this request runs inside this context
   };
 }
 

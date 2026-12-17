@@ -1,3 +1,6 @@
+// Copy this file to racelens.config.js and put your own PostgreSQL password below.
+// racelens.config.js is listed in .gitignore and must never be committed.
+
 const walletRules = {
   watch: [{ table: 'wallets', key: 'user_id' }],
   invariants: [
@@ -25,16 +28,16 @@ const couponRules = {
 module.exports = {
   baseUrl: 'http://localhost:3000',
   db: {
-    host: 'localhost',
+    host: '127.0.0.1',
     port: 5432,
     user: 'postgres',
-    password: 'YAHAN_APNA_PASSWORD',
+    password: 'YOUR_PASSWORD_HERE',
     database: 'racelens_demo'
   },
   scenarios: {
-    'withdraw':       { path: '/withdraw',            reset: '/reset',        body: { amount: 100 }, ...walletRules },
-    'withdraw-fixed': { path: '/withdraw-fixed',      reset: '/reset',        body: { amount: 100 }, ...walletRules },
-    'coupon':         { path: '/coupon/apply',        reset: '/coupon/reset', body: {},              ...couponRules },
-    'coupon-fixed':   { path: '/coupon/apply-fixed',  reset: '/coupon/reset', body: {},              ...couponRules }
+    'withdraw':       { path: '/withdraw',           reset: '/reset',        body: { amount: 100 }, ...walletRules },
+    'withdraw-fixed': { path: '/withdraw-fixed',     reset: '/reset',        body: { amount: 100 }, ...walletRules },
+    'coupon':         { path: '/coupon/apply',       reset: '/coupon/reset', body: {},              ...couponRules },
+    'coupon-fixed':   { path: '/coupon/apply-fixed', reset: '/coupon/reset', body: {},              ...couponRules }
   }
 };

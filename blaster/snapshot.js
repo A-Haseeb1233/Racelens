@@ -1,6 +1,6 @@
 const { Client } = require('pg');
 
-// Tasveer: { table: { key: row } }. Ek hi transaction mein, taake consistent ho.
+// Snapshot shape: { table: { key: row } }. Read inside one transaction so it is consistent.
 async function takeSnapshot(config) {
   const client = new Client(config.db);
   await client.connect();
@@ -19,7 +19,7 @@ async function takeSnapshot(config) {
   return snap;
 }
 
-// Do tasveeron ka farq
+// Difference between two snapshots
 function diffSnapshots(before, after) {
   const changes = [];
   for (const table of Object.keys(after)) {
@@ -41,7 +41,7 @@ function diffSnapshots(before, after) {
 
 function printDiff(changes) {
   if (changes.length === 0) {
-    console.log('Database mein koi badlav nahi.');
+    console.log('No changes in the database.');
     return;
   }
   for (const c of changes) {
@@ -59,7 +59,7 @@ function printDiff(changes) {
   }
 }
 
-// Rules check: koi bhi query galat rows de to rule toot gaya
+// Invariant check: each query returns the violating rows, so any returned row means the rule is broken
 async function checkInvariants(config) {
   const client = new Client(config.db);
   await client.connect();

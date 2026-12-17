@@ -8,7 +8,7 @@ function orderFlow(prefix) {
       confirm: { from: 'paid',      to: 'confirmed', method: 'POST', path: `${prefix}/:id/confirm` },
       ship:    { from: 'confirmed', to: 'shipped',   method: 'POST', path: `${prefix}/:id/ship` }
     },
-    // Order ki asli halat database se parhne ki query
+    // Query that reads the entity's real state from the database
     stateSql: 'SELECT status FROM orders WHERE id = $1'
   };
 }
