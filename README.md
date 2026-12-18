@@ -65,7 +65,7 @@ Command-line tools (run from the `blaster` folder):
 | `node runner.js withdraw 50 20 sequential` | The same, but one request at a time (Postman-style baseline) |
 | `node flowcheck.js order-buggy` | State-Flow Checker on the order workflow |
 
-Available scenarios: `withdraw`, `withdraw-fixed`, `coupon`, `coupon-fixed`. Flows: `order-buggy`, `order-fixed`.
+Available scenarios: `withdraw`, `coupon`, `inventory`, `booking`, `referral` (each also has a `-fixed` version). Flows: `order-buggy`, `order-fixed`.
 
 ## Project structure
 

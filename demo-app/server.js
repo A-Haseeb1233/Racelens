@@ -142,4 +142,122 @@ function orderRoutes(prefix, confirmIsChecked) {
 orderRoutes('/orders-buggy', false); // confirm without any state check
 orderRoutes('/orders-fixed', true);  // confirm only from 'paid'
 
+// ---- Scenario 3: inventory (overselling) ----
+
+// BUGGY: check the stock, then decrement it
+app.post('/inventory/buy', async (req, res) => {
+  const productId = 1;
+  const { rows } = await pool.query(
+    'SELECT stock FROM products WHERE id = $1', [productId]);
+
+  await sleep(DELAY); // gap between the check and the update
+
+  if (rows[0].stock < 1) {
+    return res.status(400).json({ error: 'Out of stock' });
+  }
+  await pool.query('INSERT INTO inventory_orders (product_id) VALUES ($1)', [productId]);
+  await pool.query('UPDATE products SET stock = stock - 1 WHERE id = $1', [productId]);
+  return res.json({ ok: true });
+});
+
+// FIXED: atomic conditional decrement
+app.post('/inventory/buy-fixed', async (req, res) => {
+  const productId = 1;
+  await sleep(DELAY);
+
+  const { rows } = await pool.query(
+    'UPDATE products SET stock = stock - 1 WHERE id = $1 AND stock >= 1 RETURNING stock',
+    [productId]);
+  if (rows.length === 0) {
+    return res.status(400).json({ error: 'Out of stock' });
+  }
+  await pool.query('INSERT INTO inventory_orders (product_id) VALUES ($1)', [productId]);
+  return res.json({ ok: true });
+});
+
+app.post('/inventory/reset', async (req, res) => {
+  await pool.query('DELETE FROM inventory_orders');
+  await pool.query('UPDATE products SET stock = 5 WHERE id = 1');
+  res.json({ ok: true });
+});
+
+// ---- Scenario 4: seat booking (double booking) ----
+const randomUser = () => 'user-' + Math.random().toString(36).slice(2, 8);
+
+// BUGGY: check whether the seat is taken, then insert
+app.post('/booking/book', async (req, res) => {
+  const seatId = 1;
+  const { rows } = await pool.query(
+    'SELECT id FROM bookings WHERE seat_id = $1', [seatId]);
+
+  await sleep(DELAY); // gap between the check and the insert
+
+  if (rows.length > 0) {
+    return res.status(400).json({ error: 'Seat already booked' });
+  }
+  await pool.query(
+    'INSERT INTO bookings (seat_id, user_name) VALUES ($1, $2)', [seatId, randomUser()]);
+  return res.json({ ok: true });
+});
+
+// FIXED: the database enforces uniqueness (UNIQUE constraint on seat_id)
+app.post('/booking/book-fixed', async (req, res) => {
+  const seatId = 1;
+  await sleep(DELAY);
+
+  const { rows } = await pool.query(
+    `INSERT INTO bookings_safe (seat_id, user_name) VALUES ($1, $2)
+     ON CONFLICT (seat_id) DO NOTHING RETURNING id`,
+    [seatId, randomUser()]);
+  if (rows.length === 0) {
+    return res.status(400).json({ error: 'Seat already booked' });
+  }
+  return res.json({ ok: true });
+});
+
+app.post('/booking/reset', async (req, res) => {
+  await pool.query('DELETE FROM bookings');
+  await pool.query('DELETE FROM bookings_safe');
+  res.json({ ok: true });
+});
+
+// ---- Scenario 5: referral bonus (claimed more than once) ----
+
+// BUGGY: check the claimed flag, then credit the bonus
+app.post('/referral/claim', async (req, res) => {
+  const userId = 1;
+  const { rows } = await pool.query(
+    'SELECT claimed FROM referrals WHERE user_id = $1', [userId]);
+
+  await sleep(DELAY); // gap between the check and the update
+
+  if (rows[0].claimed) {
+    return res.status(400).json({ error: 'Bonus already claimed' });
+  }
+  await pool.query(
+    'UPDATE referrals SET bonus_balance = bonus_balance + 50, claimed = true WHERE user_id = $1',
+    [userId]);
+  return res.json({ ok: true });
+});
+
+// FIXED: claim the bonus with a single atomic UPDATE
+app.post('/referral/claim-fixed', async (req, res) => {
+  const userId = 1;
+  await sleep(DELAY);
+
+  const { rows } = await pool.query(
+    `UPDATE referrals SET bonus_balance = bonus_balance + 50, claimed = true
+     WHERE user_id = $1 AND claimed = false RETURNING bonus_balance`,
+    [userId]);
+  if (rows.length === 0) {
+    return res.status(400).json({ error: 'Bonus already claimed' });
+  }
+  return res.json({ ok: true });
+});
+
+app.post('/referral/reset', async (req, res) => {
+  await pool.query('UPDATE referrals SET claimed = false, bonus_balance = 0 WHERE user_id = 1');
+  res.json({ ok: true });
+});
+
 app.listen(3000, () => console.log(`Demo app: http://localhost:3000 | delay: ${DELAY} ms`));
